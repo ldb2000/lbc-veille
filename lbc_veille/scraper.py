@@ -5,6 +5,13 @@ import time
 from datetime import datetime, timezone
 
 import lbc
+from lbc.exceptions import DatadomeError
+
+# Empreinte TLS coherente avec le User-Agent mobile (LBC;Android;...) genere par la lib.
+# Les empreintes desktop (safari, firefox, chrome) sont rejetees par DataDome sur l'API.
+IMPERSONATE = "chrome_android"
+# 1 seule re-init de session sur 403 : la lib en faisait 5 d'affilee sans pause (rafale).
+MAX_RETRIES = 1
 
 
 def get_proxy_url(proxy_mode, brd_user, brd_pass):
@@ -15,11 +22,21 @@ def get_proxy_url(proxy_mode, brd_user, brd_pass):
     return None
 
 
+def _attr_list(attributes):
+    """Normalise ad.attributes en liste d'Attribute.
+
+    lbc >= 1.1.4 expose un dict[str, Attribute], les versions anterieures une liste.
+    """
+    if not attributes:
+        return []
+    if isinstance(attributes, dict):
+        return list(attributes.values())
+    return list(attributes)
+
+
 def extract_attr(attributes, key_name):
     """Extrait proprement une valeur des attributs LBC, ou None."""
-    if not attributes:
-        return None
-    for attr in attributes:
+    for attr in _attr_list(attributes):
         if attr.key == key_name:
             return attr.value
     return None
@@ -44,8 +61,8 @@ def is_price_drop(old_price, new_price):
 
 def build_ad_data(ad, now):
     """Construit le dict d'annonce pour Supabase. Fonction pure."""
-    attrs = ad.attributes if hasattr(ad, "attributes") else []
-    attrs_json = [{"key": a.key, "value": a.value} for a in attrs] if attrs else []
+    attrs = _attr_list(getattr(ad, "attributes", None))
+    attrs_json = [{"key": a.key, "value": a.value} for a in attrs]
     return {
         "lbc_id": ad.id,
         "url": ad.url,
@@ -118,8 +135,11 @@ def make_supabase(url, key):
 
 
 def make_lbc_client(proxy_url):
-    """Client LBC, avec proxy optionnel."""
-    return lbc.Client(proxy=proxy_url) if proxy_url else lbc.Client()
+    """Client LBC avec empreinte TLS mobile fixe, retry unique, proxy optionnel."""
+    kwargs = {"impersonate": IMPERSONATE, "max_retries": MAX_RETRIES}
+    if proxy_url:
+        kwargs["proxy"] = proxy_url
+    return lbc.Client(**kwargs)
 
 
 def run_scraper(sb, client, depts, pages=2, proxy_mode="sans"):
@@ -130,6 +150,7 @@ def run_scraper(sb, client, depts, pages=2, proxy_mode="sans"):
         "price_drops": 0,
         "errors": 0,
         "ok": True,
+        "blocked": False,
         "duration_s": 0.0,
         "depts": [d.value[2] for d in depts],
     }
@@ -145,6 +166,9 @@ def run_scraper(sb, client, depts, pages=2, proxy_mode="sans"):
                         page=page,
                         sort=lbc.Sort.NEWEST,
                     )
+                except DatadomeError as exc:
+                    _mark_blocked(stats, f"recherche page {page}", exc)
+                    return _finish(stats, start)
                 except Exception as exc:
                     stats["errors"] += 1
                     print(f"  Erreur recherche page {page}: {exc}")
@@ -164,6 +188,9 @@ def run_scraper(sb, client, depts, pages=2, proxy_mode="sans"):
                         time.sleep(random.uniform(2, 6))
                         try:
                             target = client.get_ad(ad.id)
+                        except DatadomeError as exc:
+                            _mark_blocked(stats, f"fiche {ad.id}", exc)
+                            return _finish(stats, start)
                         except Exception as exc:
                             stats["errors"] += 1
                             print(f"    [{idx}/{nb}] Erreur get_ad {ad.id}: {exc}")
@@ -181,6 +208,19 @@ def run_scraper(sb, client, depts, pages=2, proxy_mode="sans"):
         stats["ok"] = False
         stats["errors"] += 1
         print(f"Erreur fatale run_scraper: {exc}")
+    return _finish(stats, start)
+
+
+def _mark_blocked(stats, where, exc):
+    """DataDome a bloque la session : on arrete le run, le prochain intervalle repartira."""
+    stats["blocked"] = True
+    stats["ok"] = False
+    stats["errors"] += 1
+    print(f"  BLOQUE par DataDome ({where}): {exc}")
+    print("  Arret du run pour laisser la reputation IP redescendre.")
+
+
+def _finish(stats, start):
     stats["duration_s"] = round(time.monotonic() - start, 1)
     return stats
 

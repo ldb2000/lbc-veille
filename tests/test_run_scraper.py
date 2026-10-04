@@ -1,0 +1,118 @@
+"""run_scraper / make_lbc_client : empreinte TLS fixe, arrêt sur DataDome."""
+from types import SimpleNamespace
+
+import lbc
+import pytest
+from lbc.exceptions import DatadomeError
+
+import scraper
+
+
+@pytest.fixture(autouse=True)
+def no_sleep(monkeypatch):
+    monkeypatch.setattr(scraper.time, "sleep", lambda *_: None)
+
+
+def test_make_lbc_client_uses_mobile_fingerprint_and_single_retry(monkeypatch):
+    captured = {}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr(scraper.lbc, "Client", FakeClient)
+    scraper.make_lbc_client(None)
+    assert captured["impersonate"] == "chrome_android"
+    assert captured["max_retries"] == 1
+    assert "proxy" not in captured
+
+    captured.clear()
+    scraper.make_lbc_client("http://u:p@proxy:1")
+    assert captured["proxy"] == "http://u:p@proxy:1"
+    assert captured["impersonate"] == "chrome_android"
+
+
+def _ad(i):
+    return SimpleNamespace(
+        id=i, url=f"https://lbc/{i}", subject=f"Moto {i}", body="", price=1000 + i,
+        attributes={}, location=None, images=[], is_pro=False,
+        first_publication_date="2026-06-01T00:00:00Z",
+    )
+
+
+class FakeSb:
+    """Supabase factice : aucune annonce existante, insert = no-op."""
+
+    def table(self, _name):
+        return self
+
+    def select(self, *_a, **_k):
+        return self
+
+    def eq(self, *_a):
+        return self
+
+    def execute(self):
+        return SimpleNamespace(data=[], count=0)
+
+    def insert(self, _d):
+        return self
+
+    def update(self, _d):
+        return self
+
+
+def test_run_scraper_stops_whole_run_on_datadome_in_search():
+    calls = {"search": 0, "get_ad": 0}
+
+    class Client:
+        def search(self, **_k):
+            calls["search"] += 1
+            raise DatadomeError("blocked")
+
+        def get_ad(self, _id):
+            calls["get_ad"] += 1
+            return _ad(_id)
+
+    depts = [lbc.Department.PARIS, lbc.Department.GIRONDE]
+    stats = scraper.run_scraper(FakeSb(), Client(), depts, pages=3)
+    assert calls["search"] == 1          # pas de page 2, pas de 2e département
+    assert calls["get_ad"] == 0
+    assert stats["blocked"] is True
+    assert stats["ok"] is False
+    assert stats["errors"] == 1
+
+
+def test_run_scraper_stops_on_datadome_in_get_ad():
+    calls = {"search": 0, "get_ad": 0}
+
+    class Client:
+        def search(self, **_k):
+            calls["search"] += 1
+            return SimpleNamespace(ads=[_ad(1), _ad(2), _ad(3)])
+
+        def get_ad(self, ad_id):
+            calls["get_ad"] += 1
+            if ad_id == 2:
+                raise DatadomeError("blocked")
+            return _ad(ad_id)
+
+    stats = scraper.run_scraper(FakeSb(), Client(), [lbc.Department.PARIS], pages=2)
+    assert calls["search"] == 1
+    assert calls["get_ad"] == 2          # arrêt dès la 2e fiche
+    assert stats["blocked"] is True
+    assert stats["new"] == 1             # la 1re fiche a bien été insérée
+
+
+def test_run_scraper_normal_run_not_blocked():
+    class Client:
+        def search(self, page, **_k):
+            return SimpleNamespace(ads=[_ad(1)] if page == 1 else [])
+
+        def get_ad(self, ad_id):
+            return _ad(ad_id)
+
+    stats = scraper.run_scraper(FakeSb(), Client(), [lbc.Department.PARIS], pages=2)
+    assert stats["blocked"] is False
+    assert stats["ok"] is True
+    assert stats["new"] == 1
