@@ -14,6 +14,8 @@ from lbc.exceptions import DatadomeError
 IMPERSONATE = "chrome_android"
 # 1 seule re-init de session sur 403 : la lib en faisait 5 d'affilee sans pause (rafale).
 MAX_RETRIES = 1
+# Delai maximal d'une requete Supabase, en secondes.
+SUPABASE_TIMEOUT_S = 20
 
 
 def get_proxy_url(proxy_mode, brd_user, brd_pass):
@@ -146,15 +148,17 @@ def known_ids(sb, ad_ids):
         )
         return {row["lbc_id"] for row in res.data or []}
     except Exception as exc:
-        print(f"  Erreur lecture annonces connues: {exc}")
+        print(f"  Erreur lecture annonces connues: {type(exc).__name__}: {exc}")
         return set()
 
 
 def make_supabase(url, key):
-    """Client Supabase."""
+    """Client Supabase avec un délai court : 120 s par défaut, un run restait muet 2 min."""
     from supabase import create_client
+    from supabase.lib.client_options import SyncClientOptions
 
-    return create_client(url, key)
+    options = SyncClientOptions(postgrest_client_timeout=SUPABASE_TIMEOUT_S)
+    return create_client(url, key, options=options)
 
 
 class AndroidClient(lbc.Client):

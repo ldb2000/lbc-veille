@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7
+
+- Délai des requêtes Supabase ramené de 120 s à 20 s : si Supabase est injoignable, l'erreur
+  s'affiche vite au lieu de laisser le run muet.
+
 ## 0.1.6
 
 - Traces avant/après chaque requête (session LBC, recherche, lecture Supabase) avec la durée,
