@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.4
+
+- Session LBC recréée à chaque run (nouveau device ID, cookies DataDome neufs) : une session
+  bloquée ne reste plus bloquée jusqu'au redémarrage de l'add-on.
+- User-Agent forcé en Android, cohérent avec l'empreinte TLS `chrome_android` (la lib tirait
+  un UA iPhone une fois sur deux).
+- Un échec d'ouverture de session ne fait plus planter l'add-on : `status` passe à `error` et
+  le prochain intervalle réessaie.
+
 ## 0.1.3
 
 - Fix DataDome : empreinte TLS fixée à `chrome_android` (cohérente avec le User-Agent mobile

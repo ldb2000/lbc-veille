@@ -7,8 +7,9 @@ from datetime import datetime, timezone
 import lbc
 from lbc.exceptions import DatadomeError
 
-# Empreinte TLS coherente avec le User-Agent mobile (LBC;Android;...) genere par la lib.
-# Les empreintes desktop (safari, firefox, chrome) sont rejetees par DataDome sur l'API.
+# Empreinte TLS mobile fixe : les empreintes desktop (safari, firefox, chrome) sont rejetees
+# par DataDome sur l'API. Le User-Agent est force en Android pour rester coherent avec elle
+# (voir AndroidClient).
 IMPERSONATE = "chrome_android"
 # 1 seule re-init de session sur 403 : la lib en faisait 5 d'affilee sans pause (rafale).
 MAX_RETRIES = 1
@@ -134,17 +135,35 @@ def make_supabase(url, key):
     return create_client(url, key)
 
 
+class AndroidClient(lbc.Client):
+    """Client LBC dont le User-Agent est toujours Android.
+
+    La lib tire iOS ou Android au hasard ; un UA iPhone sur une empreinte TLS
+    chrome_android est incoherent. On retire jusqu'a obtenir un UA Android.
+    """
+
+    def _generate_user_agent(self):
+        for _ in range(50):
+            user_agent = super()._generate_user_agent()
+            if user_agent.startswith("LBC;Android;"):
+                return user_agent
+        return user_agent
+
+
 def make_lbc_client(proxy_url):
-    """Client LBC avec empreinte TLS mobile fixe, retry unique, proxy optionnel."""
+    """Nouveau client LBC : empreinte TLS mobile fixe, UA Android, retry unique, proxy optionnel.
+
+    Chaque appel ouvre une session neuve (device ID et cookies DataDome renouveles).
+    """
     kwargs = {"impersonate": IMPERSONATE, "max_retries": MAX_RETRIES}
     if proxy_url:
         kwargs["proxy"] = proxy_url
-    return lbc.Client(**kwargs)
+    return AndroidClient(**kwargs)
 
 
-def run_scraper(sb, client, depts, pages=2, proxy_mode="sans"):
-    """Scrape les départements donnés (liste de lbc.Department). Retourne des stats."""
-    stats = {
+def empty_stats(depts):
+    """Stats initiales d'un run."""
+    return {
         "new": 0,
         "updated": 0,
         "price_drops": 0,
@@ -154,6 +173,11 @@ def run_scraper(sb, client, depts, pages=2, proxy_mode="sans"):
         "duration_s": 0.0,
         "depts": [d.value[2] for d in depts],
     }
+
+
+def run_scraper(sb, client, depts, pages=2, proxy_mode="sans"):
+    """Scrape les départements donnés (liste de lbc.Department). Retourne des stats."""
+    stats = empty_stats(depts)
     start = time.monotonic()
     try:
         for dept in depts:

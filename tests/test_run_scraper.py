@@ -20,7 +20,7 @@ def test_make_lbc_client_uses_mobile_fingerprint_and_single_retry(monkeypatch):
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
-    monkeypatch.setattr(scraper.lbc, "Client", FakeClient)
+    monkeypatch.setattr(scraper, "AndroidClient", FakeClient)
     scraper.make_lbc_client(None)
     assert captured["impersonate"] == "chrome_android"
     assert captured["max_retries"] == 1
@@ -30,6 +30,17 @@ def test_make_lbc_client_uses_mobile_fingerprint_and_single_retry(monkeypatch):
     scraper.make_lbc_client("http://u:p@proxy:1")
     assert captured["proxy"] == "http://u:p@proxy:1"
     assert captured["impersonate"] == "chrome_android"
+
+
+def test_android_client_always_generates_android_user_agent():
+    client = object.__new__(scraper.AndroidClient)  # sans __init__ : pas d'appel réseau
+    for _ in range(100):
+        assert client._generate_user_agent().startswith("LBC;Android;")
+
+
+def test_make_lbc_client_returns_a_new_client_each_call(monkeypatch):
+    monkeypatch.setattr(scraper, "AndroidClient", lambda **_k: object())
+    assert scraper.make_lbc_client(None) is not scraper.make_lbc_client(None)
 
 
 def _ad(i):

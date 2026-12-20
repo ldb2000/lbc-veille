@@ -27,6 +27,19 @@ def parse_departements(raw):
         return []
 
 
+def run_once(sb, proxy_url, targets, pages, proxy_mode):
+    """Un run avec une session LBC neuve (device ID et cookies DataDome renouvelés)."""
+    try:
+        client = scraper.make_lbc_client(proxy_url)
+    except Exception as exc:
+        print(f"Erreur init session LBC: {exc}")
+        stats = scraper.empty_stats(targets)
+        stats["ok"] = False
+        stats["errors"] += 1
+        return stats
+    return scraper.run_scraper(sb, client, targets, pages=pages, proxy_mode=proxy_mode)
+
+
 def main():
     url = os.environ["SUPABASE_URL"]
     key = os.environ["SUPABASE_SERVICE_KEY"]
@@ -56,7 +69,6 @@ def main():
 
     sb = scraper.make_supabase(url, key)
     proxy_url = scraper.get_proxy_url(proxy_mode, brd_user, brd_pass)
-    client = scraper.make_lbc_client(proxy_url)
     metro = departments.all_metro()
 
     while True:
@@ -69,7 +81,7 @@ def main():
             state_store.save_cursor(STATE_FILE, (idx + 1) % len(metro))
 
         print(f"--- RUN depts={[d.value[2] for d in targets]} ---")
-        stats = scraper.run_scraper(sb, client, targets, pages=pages, proxy_mode=proxy_mode)
+        stats = run_once(sb, proxy_url, targets, pages, proxy_mode)
 
         try:
             scraper.mark_stale(sb, stale_days)
