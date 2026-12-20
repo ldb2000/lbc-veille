@@ -1,4 +1,4 @@
-lbc==1.1.7
+lbc==1.2.3
 supabase
 python-dotenv
 paho-mqtt>=1.6,<2

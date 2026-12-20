@@ -43,3 +43,23 @@ def test_run_once_reports_error_when_session_init_fails(monkeypatch):
     monkeypatch.setattr(run.scraper, "make_lbc_client", boom)
     stats = run.run_once(None, None, [], 2, "sans")
     assert stats["ok"] is False and stats["errors"] == 1
+
+
+def test_next_delay_is_the_interval_without_block():
+    import run
+
+    assert run.next_delay_s(1, 0, rand=lambda a, b: 1.0) == 3600
+
+
+def test_next_delay_doubles_per_consecutive_block_up_to_cap():
+    import run
+
+    delays = [run.next_delay_s(1, n, rand=lambda a, b: 1.0) for n in range(1, 6)]
+    assert delays == [7200, 14400, 28800, 28800, 28800]
+
+
+def test_next_delay_jitter_stays_within_bounds():
+    import run
+
+    for _ in range(200):
+        assert 3600 * 0.85 <= run.next_delay_s(1, 0) <= 3600 * 1.15

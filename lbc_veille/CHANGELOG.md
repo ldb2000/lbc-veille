@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.5
+
+- `lbc` mis à jour de 1.1.7 à 1.2.3 : les versions 1.2.1 et 1.2.2 ajoutent les en-têtes
+  `api-key` et `x-lbc-experiment`, dont l'absence provoquait un 403 dès la première recherche.
+- Fix mode proxy : l'URL Bright Data est convertie en `lbc.Proxy` (la lib refusait une URL).
+- Beaucoup moins de requêtes : la fiche détaillée n'est visitée que pour les nouvelles
+  annonces. Les annonces déjà connues sont mises à jour (prix, dernière vue) depuis la
+  recherche.
+- Recul après blocage DataDome : l'attente double à chaque blocage consécutif (jusqu'à x8),
+  et le département bloqué est retenté au lieu d'être sauté.
+- Attente entre deux runs avec ±15 % d'aléa (plus de scrape à heure fixe).
+- Nouveau capteur `Blocages DataDome consécutifs` ; `blocked` ajouté aux attributs d'état.
+
 ## 0.1.4
 
 - Session LBC recréée à chaque run (nouveau device ID, cookies DataDome neufs) : une session

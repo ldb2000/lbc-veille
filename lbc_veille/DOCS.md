@@ -8,7 +8,7 @@
 | `supabase_service_key` | — | Clé service Supabase |
 | `departements` | `[]` | Codes (ex `[75,33]`). **Vide = round-robin** : 1 département/run sur les 94 de métropole |
 | `pages` | `2` | Pages scrapées par département |
-| `interval_hours` | `1` | Heures entre deux runs |
+| `interval_hours` | `1` | Heures entre deux runs (±15 % d'aléa ; doublé à chaque blocage DataDome consécutif, jusqu'à x8) |
 | `proxy_mode` | `sans` | `sans` / `ISP` / `residential` (Bright Data) |
 | `brd_user` / `brd_pass` | — | Identifiants Bright Data (si proxy) |
 | `mark_stale_days` | `7` | Annonces non revues depuis N jours → `expired` (0 = off) |

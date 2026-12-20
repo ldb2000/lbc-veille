@@ -40,6 +40,13 @@ SENSORS = [
         "state_class": "measurement",
     },
     {
+        "object_id": "lbc_consecutive_blocks",
+        "name": "Blocages DataDome consécutifs",
+        "field": "consecutive_blocks",
+        "icon": "mdi:shield-alert",
+        "state_class": "measurement",
+    },
+    {
         "object_id": "lbc_last_run",
         "name": "Dernier scrape",
         "field": "last_run",

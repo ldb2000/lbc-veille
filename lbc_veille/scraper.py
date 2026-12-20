@@ -3,6 +3,7 @@ retourne des statistiques pour publication MQTT."""
 import random
 import time
 from datetime import datetime, timezone
+from urllib.parse import unquote, urlsplit
 
 import lbc
 from lbc.exceptions import DatadomeError
@@ -128,6 +129,27 @@ def upsert_annonce(sb, ad, stats):
         print(f"    [Erreur upsert] Ad {getattr(ad, 'id', '?')}: {exc}")
 
 
+def known_ids(sb, ad_ids):
+    """Sous-ensemble de ad_ids déjà présent en base (une requête par page).
+
+    En cas d'erreur, retourne un ensemble vide : toutes les fiches seront visitées.
+    """
+    ad_ids = list(ad_ids)
+    if not ad_ids:
+        return set()
+    try:
+        res = (
+            sb.table("veille_lbc_annonces")
+            .select("lbc_id")
+            .in_("lbc_id", ad_ids)
+            .execute()
+        )
+        return {row["lbc_id"] for row in res.data or []}
+    except Exception as exc:
+        print(f"  Erreur lecture annonces connues: {exc}")
+        return set()
+
+
 def make_supabase(url, key):
     """Client Supabase."""
     from supabase import create_client
@@ -140,14 +162,14 @@ class AndroidClient(lbc.Client):
 
     La lib tire iOS ou Android au hasard ; un UA iPhone sur une empreinte TLS
     chrome_android est incoherent. On retire jusqu'a obtenir un UA Android.
+    (lbc 1.2.3 renvoie meme None pour le tirage iOS.)
     """
 
     def _generate_user_agent(self):
-        for _ in range(50):
+        while True:
             user_agent = super()._generate_user_agent()
-            if user_agent.startswith("LBC;Android;"):
+            if user_agent and user_agent.startswith("LBC;Android;"):
                 return user_agent
-        return user_agent
 
 
 def make_lbc_client(proxy_url):
@@ -157,8 +179,20 @@ def make_lbc_client(proxy_url):
     """
     kwargs = {"impersonate": IMPERSONATE, "max_retries": MAX_RETRIES}
     if proxy_url:
-        kwargs["proxy"] = proxy_url
+        kwargs["proxy"] = to_lbc_proxy(proxy_url)
     return AndroidClient(**kwargs)
+
+
+def to_lbc_proxy(proxy_url):
+    """Convertit une URL de proxy en lbc.Proxy (la lib n'accepte pas une simple URL)."""
+    parts = urlsplit(proxy_url)
+    return lbc.Proxy(
+        host=parts.hostname,
+        port=parts.port,
+        username=unquote(parts.username) if parts.username else None,
+        password=unquote(parts.password) if parts.password else None,
+        scheme=parts.scheme or "http",
+    )
 
 
 def empty_stats(depts):
@@ -204,9 +238,14 @@ def run_scraper(sb, client, depts, pages=2, proxy_mode="sans"):
                     break
 
                 nb = len(results.ads)
-                print(f"  Page {page}/{pages}: {nb} annonce(s)")
+                # Une annonce connue n'a besoin que de son prix, deja present dans la
+                # recherche : on ne visite la fiche que des nouvelles annonces.
+                known = known_ids(sb, [ad.id for ad in results.ads])
+                print(f"  Page {page}/{pages}: {nb} annonce(s), {nb - len(known)} nouvelle(s)")
                 for idx, ad in enumerate(results.ads, 1):
-                    do_visit = not (proxy_mode == "residential" and random.random() < 0.3)
+                    do_visit = ad.id not in known and not (
+                        proxy_mode == "residential" and random.random() < 0.3
+                    )
                     target = ad
                     if do_visit:
                         time.sleep(random.uniform(2, 6))

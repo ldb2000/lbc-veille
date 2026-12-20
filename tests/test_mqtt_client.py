@@ -27,11 +27,12 @@ def test_build_discovery_last_run_has_timestamp_and_attributes():
     assert cfg["json_attributes_topic"] == "lbc_veille/state"
 
 
-def test_four_sensors_declared():
+def test_five_sensors_declared():
     ids = {s["object_id"] for s in mqtt_client.SENSORS}
     assert ids == {
         "lbc_total_active",
         "lbc_new_last_run",
         "lbc_price_drops",
+        "lbc_consecutive_blocks",
         "lbc_last_run",
     }

@@ -28,7 +28,8 @@ def test_make_lbc_client_uses_mobile_fingerprint_and_single_retry(monkeypatch):
 
     captured.clear()
     scraper.make_lbc_client("http://u:p@proxy:1")
-    assert captured["proxy"] == "http://u:p@proxy:1"
+    assert isinstance(captured["proxy"], lbc.Proxy)
+    assert captured["proxy"].url == "http://u:p@proxy:1"
     assert captured["impersonate"] == "chrome_android"
 
 
@@ -61,6 +62,9 @@ class FakeSb:
         return self
 
     def eq(self, *_a):
+        return self
+
+    def in_(self, *_a):
         return self
 
     def execute(self):
@@ -127,3 +131,38 @@ def test_run_scraper_normal_run_not_blocked():
     assert stats["blocked"] is False
     assert stats["ok"] is True
     assert stats["new"] == 1
+
+
+class KnownSb(FakeSb):
+    """Supabase factice où certaines annonces existent déjà."""
+
+    def __init__(self, known):
+        self.known = known
+
+    def execute(self):
+        rows = [{"id": i, "lbc_id": i, "prix": 1000 + i, "prix_historique": []} for i in self.known]
+        return SimpleNamespace(data=rows, count=len(rows))
+
+
+def test_run_scraper_visits_only_new_ads():
+    visited = []
+
+    class Client:
+        def search(self, page, **_k):
+            return SimpleNamespace(ads=[_ad(1), _ad(2), _ad(3)] if page == 1 else [])
+
+        def get_ad(self, ad_id):
+            visited.append(ad_id)
+            return _ad(ad_id)
+
+    scraper.run_scraper(KnownSb({1, 3}), Client(), [lbc.Department.PARIS], pages=2)
+    assert visited == [2]
+
+
+def test_known_ids_returns_empty_set_on_error():
+    class BrokenSb:
+        def table(self, _name):
+            raise RuntimeError("supabase KO")
+
+    assert scraper.known_ids(BrokenSb(), [1, 2]) == set()
+    assert scraper.known_ids(BrokenSb(), []) == set()

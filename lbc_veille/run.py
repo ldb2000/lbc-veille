@@ -1,6 +1,7 @@
 """Orchestrateur de l'add-on : boucle scrape -> Supabase -> MQTT."""
 import json
 import os
+import random
 import signal
 import sys
 import time
@@ -14,6 +15,16 @@ import state_store
 from mqtt_client import MqttPublisher
 
 STATE_FILE = "/data/state.json"
+# Après un blocage DataDome, l'attente double à chaque blocage consécutif, jusqu'à x8.
+MAX_BACKOFF_FACTOR = 8
+# Aléa appliqué à l'attente pour ne pas scraper à heure fixe.
+JITTER = 0.15
+
+
+def next_delay_s(interval_h, consecutive_blocks, rand=random.uniform):
+    """Secondes d'attente avant le prochain run : intervalle, recul si bloqué, aléa."""
+    factor = min(2 ** consecutive_blocks, MAX_BACKOFF_FACTOR)
+    return interval_h * 3600 * factor * rand(1 - JITTER, 1 + JITTER)
 
 
 def parse_departements(raw):
@@ -70,18 +81,28 @@ def main():
     sb = scraper.make_supabase(url, key)
     proxy_url = scraper.get_proxy_url(proxy_mode, brd_user, brd_pass)
     metro = departments.all_metro()
+    consecutive_blocks = 0
 
     while True:
         cursor = state_store.load_cursor(STATE_FILE)
         if configured:
             targets = departments.resolve(lbc.Department, configured)
+            next_cursor = None
         else:
             idx = cursor % len(metro)
             targets = [metro[idx]]
-            state_store.save_cursor(STATE_FILE, (idx + 1) % len(metro))
+            next_cursor = (idx + 1) % len(metro)
 
         print(f"--- RUN depts={[d.value[2] for d in targets]} ---")
         stats = run_once(sb, proxy_url, targets, pages, proxy_mode)
+
+        if stats["blocked"]:
+            # Le département n'a pas été scrapé : on le retentera au prochain run.
+            consecutive_blocks += 1
+        else:
+            consecutive_blocks = 0
+            if next_cursor is not None:
+                state_store.save_cursor(STATE_FILE, next_cursor)
 
         try:
             scraper.mark_stale(sb, stale_days)
@@ -98,12 +119,16 @@ def main():
             "last_run": datetime.now(timezone.utc).isoformat(),
             "status": "ok" if stats["ok"] and stats["errors"] == 0 else "error",
             "errors": stats["errors"],
+            "blocked": stats["blocked"],
+            "consecutive_blocks": consecutive_blocks,
             "duration_s": stats["duration_s"],
             "depts": stats["depts"],
         }
         mqtt.publish_state(payload)
         print(f"--- État publié: {payload} ---")
-        time.sleep(interval_h * 3600)
+        delay = next_delay_s(interval_h, consecutive_blocks)
+        print(f"--- Prochain run dans {delay / 60:.0f} min ---")
+        time.sleep(delay)
 
 
 if __name__ == "__main__":
