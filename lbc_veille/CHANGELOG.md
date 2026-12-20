@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.8
+
+- Si Supabase refuse ou ne répond pas, le run s'arrête tout de suite au lieu de visiter
+  toutes les fiches LeBonCoin sans pouvoir les enregistrer.
+
 ## 0.1.7
 
 - Délai des requêtes Supabase ramené de 120 s à 20 s : si Supabase est injoignable, l'erreur

@@ -134,22 +134,18 @@ def upsert_annonce(sb, ad, stats):
 def known_ids(sb, ad_ids):
     """Sous-ensemble de ad_ids déjà présent en base (une requête par page).
 
-    En cas d'erreur, retourne un ensemble vide : toutes les fiches seront visitées.
+    Lève l'exception Supabase : sans base utilisable, le run doit s'arrêter.
     """
     ad_ids = list(ad_ids)
     if not ad_ids:
         return set()
-    try:
-        res = (
-            sb.table("veille_lbc_annonces")
-            .select("lbc_id")
-            .in_("lbc_id", ad_ids)
-            .execute()
-        )
-        return {row["lbc_id"] for row in res.data or []}
-    except Exception as exc:
-        print(f"  Erreur lecture annonces connues: {type(exc).__name__}: {exc}")
-        return set()
+    res = (
+        sb.table("veille_lbc_annonces")
+        .select("lbc_id")
+        .in_("lbc_id", ad_ids)
+        .execute()
+    )
+    return {row["lbc_id"] for row in res.data or []}
 
 
 def make_supabase(url, key):
@@ -252,7 +248,16 @@ def run_scraper(sb, client, depts, pages=2, proxy_mode="sans"):
                 # recherche : on ne visite la fiche que des nouvelles annonces.
                 print("  Lecture des annonces connues (Supabase)...")
                 t0 = time.monotonic()
-                known = known_ids(sb, [ad.id for ad in results.ads])
+                try:
+                    known = known_ids(sb, [ad.id for ad in results.ads])
+                except Exception as exc:
+                    # Base inutilisable : inutile de solliciter LBC pour des fiches
+                    # qu'on ne pourra pas enregistrer.
+                    stats["ok"] = False
+                    stats["errors"] += 1
+                    print(f"  Erreur Supabase: {type(exc).__name__}: {exc}")
+                    print("  Arret du run : la base est inaccessible.")
+                    return _finish(stats, start)
                 print(f"  Supabase: reponse en {time.monotonic() - t0:.1f}s")
                 print(f"  Page {page}/{pages}: {nb} annonce(s), {nb - len(known)} nouvelle(s)")
                 for idx, ad in enumerate(results.ads, 1):

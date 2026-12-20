@@ -159,10 +159,25 @@ def test_run_scraper_visits_only_new_ads():
     assert visited == [2]
 
 
-def test_known_ids_returns_empty_set_on_error():
+def test_run_scraper_stops_without_visiting_ads_when_supabase_fails():
+    calls = {"search": 0, "get_ad": 0}
+
     class BrokenSb:
         def table(self, _name):
-            raise RuntimeError("supabase KO")
+            raise RuntimeError("permission denied")
 
-    assert scraper.known_ids(BrokenSb(), [1, 2]) == set()
-    assert scraper.known_ids(BrokenSb(), []) == set()
+    class Client:
+        def search(self, **_k):
+            calls["search"] += 1
+            return SimpleNamespace(ads=[_ad(1), _ad(2)])
+
+        def get_ad(self, ad_id):
+            calls["get_ad"] += 1
+            return _ad(ad_id)
+
+    depts = [lbc.Department.PARIS, lbc.Department.GIRONDE]
+    stats = scraper.run_scraper(BrokenSb(), Client(), depts, pages=3)
+    assert calls == {"search": 1, "get_ad": 0}
+    assert stats["ok"] is False
+    assert stats["errors"] == 1
+    assert stats["blocked"] is False
