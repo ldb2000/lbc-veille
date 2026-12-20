@@ -41,9 +41,12 @@ def parse_departements(raw):
 def run_once(sb, proxy_url, targets, pages, proxy_mode):
     """Un run avec une session LBC neuve (device ID et cookies DataDome renouvelés)."""
     try:
+        print("Ouverture de la session LBC...")
+        t0 = time.monotonic()
         client = scraper.make_lbc_client(proxy_url)
+        print(f"Session LBC ouverte en {time.monotonic() - t0:.1f}s")
     except Exception as exc:
-        print(f"Erreur init session LBC: {exc}")
+        print(f"Erreur init session LBC: {type(exc).__name__}: {exc}")
         stats = scraper.empty_stats(targets)
         stats["ok"] = False
         stats["errors"] += 1
@@ -52,6 +55,9 @@ def run_once(sb, proxy_url, targets, pages, proxy_mode):
 
 
 def main():
+    from importlib.metadata import version
+
+    print(f"Versions: lbc {version('lbc')}, curl_cffi {version('curl_cffi')}")
     url = os.environ["SUPABASE_URL"]
     key = os.environ["SUPABASE_SERVICE_KEY"]
     pages = int(os.environ.get("PAGES", "2"))

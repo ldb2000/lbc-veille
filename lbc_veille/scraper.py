@@ -218,18 +218,24 @@ def run_scraper(sb, client, depts, pages=2, proxy_mode="sans"):
             print(f"Zone: {dept.name}")
             for page in range(1, pages + 1):
                 try:
+                    print(f"  Recherche page {page}...")
+                    t0 = time.monotonic()
                     results = client.search(
                         category=lbc.Category.VEHICULES_MOTOS,
                         locations=[dept],
                         page=page,
                         sort=lbc.Sort.NEWEST,
                     )
+                    print(f"  Recherche page {page}: reponse en {time.monotonic() - t0:.1f}s")
                 except DatadomeError as exc:
                     _mark_blocked(stats, f"recherche page {page}", exc)
                     return _finish(stats, start)
                 except Exception as exc:
                     stats["errors"] += 1
-                    print(f"  Erreur recherche page {page}: {exc}")
+                    print(
+                        f"  Erreur recherche page {page} apres {time.monotonic() - t0:.1f}s: "
+                        f"{type(exc).__name__}: {exc}"
+                    )
                     time.sleep(10)
                     continue
 
@@ -240,7 +246,10 @@ def run_scraper(sb, client, depts, pages=2, proxy_mode="sans"):
                 nb = len(results.ads)
                 # Une annonce connue n'a besoin que de son prix, deja present dans la
                 # recherche : on ne visite la fiche que des nouvelles annonces.
+                print("  Lecture des annonces connues (Supabase)...")
+                t0 = time.monotonic()
                 known = known_ids(sb, [ad.id for ad in results.ads])
+                print(f"  Supabase: reponse en {time.monotonic() - t0:.1f}s")
                 print(f"  Page {page}/{pages}: {nb} annonce(s), {nb - len(known)} nouvelle(s)")
                 for idx, ad in enumerate(results.ads, 1):
                     do_visit = ad.id not in known and not (

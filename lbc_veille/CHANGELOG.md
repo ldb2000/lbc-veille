@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6
+
+- Traces avant/après chaque requête (session LBC, recherche, lecture Supabase) avec la durée,
+  pour voir où un run reste en attente.
+
 ## 0.1.5
 
 - `lbc` mis à jour de 1.1.7 à 1.2.3 : les versions 1.2.1 et 1.2.2 ajoutent les en-têtes
